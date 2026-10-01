@@ -2,7 +2,7 @@
  * @name NoMosaic
  * @author Tanza, KingGamingYT, PurelyAndy
  * @description No more mosaic!
- * @version 1.3.4
+ * @version 1.3.5
  * @runAt idle
  * @source https://github.com/KingGamingYT/discord-no-mosaic
  */
@@ -54,7 +54,7 @@ const changelog = {
             "title": "Changes",
             "type" : "improved",
             "items": [
-                `Fixed a bug where .m4a audio files were affected by the video metadata option.`
+                `Fixed a bug where a CSS module was no longer loaded in time.`
             ]
         }
     ]
@@ -63,7 +63,7 @@ const changelog = {
 const styles = Object.assign({},
     Object.getOwnPropertyDescriptors(Webpack.getByKeys("imageZoom")),
     Object.getOwnPropertyDescriptors(Webpack.getByKeys('imageWrapper', 'loadingOverlay')),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("mediaArea")),
+    Object.getOwnPropertyDescriptors(Webpack.getByKeys("focusLock")),
     Object.getOwnPropertyDescriptors(Webpack.getByKeys("wrapperControlsHidden")),
     Object.getOwnPropertyDescriptors(Webpack.getByKeys("hoverButtonGroup") || {}),
     Object.getOwnPropertyDescriptors(Webpack.getByKeys("visualMediaItemContainer") || {}),
@@ -79,7 +79,7 @@ const shrinkImagesCSS = webpackify(
 .imageWrapper:has(>a):not(:has(.imagePlaceholder)) {
     width: auto !important;
 }
-:not(.mediaArea) > div > .imageWrapper:not(:has(.imagePlaceholder), .media) {
+:not(.focusLock) .imageWrapper:not(:has(.imagePlaceholder), .media) {
     max-width: fit-content;
     .loadingOverlay {
         max-height: 300px;
