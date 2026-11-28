@@ -2,12 +2,12 @@
  * @name NoMosaic
  * @author Tanza, KingGamingYT, PurelyAndy
  * @description No more mosaic!
- * @version 1.3.5
+ * @version 1.3.6
  * @runAt idle
  * @source https://github.com/KingGamingYT/discord-no-mosaic
  */
 
-const { Data, Webpack, React, Patcher, Utils, DOM, UI } = BdApi;
+const { Data, Webpack, React, Patcher, Utils, DOM, UI, Logger } = new BdApi('NoMosaic');
 
 const { createElement, useState, useMemo, Fragment } = React;
 const ModalSystem = Webpack.getMangled(".modalKey?", {
@@ -54,23 +54,23 @@ const changelog = {
             "title": "Changes",
             "type" : "improved",
             "items": [
-                `Fixed a bug where a CSS module was no longer loaded in time.`
+                `Fixed crashing due to missing CSS modules.`
             ]
         }
     ]
 };
 
-const styles = Object.assign({},
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("imageZoom")),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys('imageWrapper', 'loadingOverlay')),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("focusLock")),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("wrapperControlsHidden")),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("hoverButtonGroup") || {}),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("visualMediaItemContainer") || {}),
-    Object.getOwnPropertyDescriptors(Webpack.getByKeys("dimensionlessImage"))
-);
+const keyList = [
+    ["imageZoom"],
+    ["imageWrapper", "loadingOverlay"],
+    ["focusLock"],
+    ["wrapperControlsHidden"],
+    ["hoverButtonGroup"],
+    ["visualMediaItemContainer"],
+    ["dimensionlessImage"]
+];
 
-const shrinkImagesCSS = webpackify(
+let shrinkImagesCSS =
 `
 .visualMediaItemContainer {
     max-width: 400px !important;
@@ -91,18 +91,18 @@ const shrinkImagesCSS = webpackify(
 .oneByOneGrid {
     max-height: unset !important;
 }
-`);
+`;
 
-const borderRadiusCSS = webpackify(
+let borderRadiusCSS =
 `
 .oneByOneGridSingle,
 .imageDetailsAdded_sda9Fa .imageWrapper,
 .visualMediaItemContainer {
     border-radius: 2px !important;
 }
-`);
+`;
 
-const metadataCSS = webpackify(
+let metadataCSS =
 `
 :has(>*>*>.wrapperControlsHidden>.nm-Metadata)>.hoverButtonGroup {
     transform: translateY(-250%);
@@ -157,8 +157,8 @@ const metadataCSS = webpackify(
     line-height: 16px;
     opacity: 0.7;
 }
-`);
-function webpackify(css) {
+`;
+function webpackify(css, styles) {
     for (const key in styles) {
         styles[key].value = String(styles[key].value).split(' ', 1)[0];
         let regex = new RegExp(`\\.${key}([\\s,.):>])`, 'g');
@@ -209,9 +209,9 @@ module.exports = class NoMosaic {
     constructor(meta) {
         this.meta = meta;
         
-        const pastVersion = Data.load('NoMosaic', "version");
+        const pastVersion = Data.load("version");
         this.shouldDisplayChangelog = typeof pastVersion === "string" ? pastVersion !== this.meta.version : true;
-        Data.save('NoMosaic', "version", this.meta.version);
+        Data.save("version", this.meta.version);
     }
     async start() {
         if (this.shouldDisplayChangelog) {
@@ -228,16 +228,37 @@ module.exports = class NoMosaic {
                 })
             });
         }
-        for (let key in settings) {
-            if (Data.load('NoMosaic', key) === undefined)
-                Data.save('NoMosaic', key, settings[key].default);
-        }
+        let attempts = 0;
+        const interval = setInterval(() => {
+            const styles = {};
+            attempts++;
+            for (const key of keyList) {
+                const module = Webpack.getByKeys(...key);
+                if (module) {
+                    Object.assign(styles, Object.getOwnPropertyDescriptors(module));
+                } else {
+                    Logger.warn(`NoMosaic: Failed to find CSS module for keys: ${key.join(', ')}`);
+                    if (attempts >= 20) {
+                        Logger.error(`NoMosaic: Giving up.`);
+                        clearInterval(interval);
+                    }
+                    return;
+                }
+            }
+            Logger.info(`NoMosaic: Found all CSS modules after ${attempts} attempts.`);
+            clearInterval(interval);
 
-        DOM.addStyle('borderRadiusCSS', borderRadiusCSS);
-        if (Data.load('NoMosaic', 'cssSizeFix'))
-            DOM.addStyle('shrinkImagesCSS', shrinkImagesCSS);
-        if (Data.load('NoMosaic', 'videoMetadata'))
-            DOM.addStyle('metadataCSS', metadataCSS);
+            borderRadiusCSS = webpackify(borderRadiusCSS, styles);
+            shrinkImagesCSS = webpackify(shrinkImagesCSS, styles);
+            metadataCSS = webpackify(metadataCSS, styles);
+
+            DOM.addStyle('borderRadiusCSS', borderRadiusCSS);
+            if (Data.load('cssSizeFix'))
+                DOM.addStyle('shrinkImagesCSS', shrinkImagesCSS);
+            if (Data.load('videoMetadata'))
+                DOM.addStyle('metadataCSS', metadataCSS);
+        }, 1000);
+
 
         const renderAttachmentsPatch = (self, args, ret) => {
             if (!ret || !ret.props || !ret.props.items)
@@ -252,10 +273,10 @@ module.exports = class NoMosaic {
         };
 
         await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage')).then((visualMediaItemRenderer) =>
-            Patcher.instead('NoMosaic', visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props})
+            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props})
         ))
 
-        Patcher.after('NoMosaic', Webpack.getModule(x=>x.Ay?.minHeight).Ay.prototype,"componentDidMount", (instance,args,res) => {
+        Patcher.after(Webpack.getModule(x=>x.Ay?.minHeight).Ay.prototype,"componentDidMount", (instance,args,res) => {
             let fileName = instance.props.fileName; 
             let fileSize = instance.props.fileSize;
 
@@ -276,12 +297,12 @@ module.exports = class NoMosaic {
 
             playerInstance.parentNode.insertBefore(metadataContainer, playerInstance.nextSibling);
         });
-        Patcher.after('NoMosaic', Webpack.getModule(x=>x?.prototype?.renderAttachments,{searchExports: true}).prototype, 'renderAttachments', renderAttachmentsPatch);
+        Patcher.after(Webpack.getModule(x=>x?.prototype?.renderAttachments,{searchExports: true}).prototype, 'renderAttachments', renderAttachmentsPatch);
     }
 
     getSettingsPanel() {
         return createElement(() => Object.keys(settings).map((key) => {
-	        const [state, setState] = useState(Data.load('NoMosaic', key));
+	        const [state, setState] = useState(Data.load(key));
 	        const { name, note, changed } = settings[key];
 
             return createElement(FormSwitch, {
@@ -289,7 +310,7 @@ module.exports = class NoMosaic {
 	        	description: note,
 	        	checked: state,
 	        	onChange: (v) => {
-	        		Data.save('NoMosaic', key, v);
+	        		Data.save(key, v);
 	        		setState(v);
                     if (changed)
                         changed(v);
@@ -299,7 +320,7 @@ module.exports = class NoMosaic {
 	}
 
     stop() {
-        Patcher.unpatchAll('NoMosaic');
+        Patcher.unpatchAll();
         DOM.removeStyle('shrinkImagesCSS', shrinkImagesCSS);
         DOM.removeStyle('metadataCSS', metadataCSS);
         DOM.removeStyle('borderRadiusCSS', borderRadiusCSS);
