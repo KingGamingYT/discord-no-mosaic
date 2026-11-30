@@ -2,7 +2,7 @@
  * @name NoMosaic
  * @author Tanza, KingGamingYT, PurelyAndy
  * @description No more mosaic!
- * @version 1.3.6
+ * @version 1.3.7
  * @runAt idle
  * @source https://github.com/KingGamingYT/discord-no-mosaic
  */
@@ -20,14 +20,14 @@ const Button = Webpack.getModule(m => typeof m === "function" && typeof m.Link =
 const FormSwitch = Webpack.getByStrings('hasIcon', 'switchIconsEnabled', {searchExports: true});
 const GridMosaicClasses = Webpack.getByKeys('oneByOneGrid');
 const lodash = Webpack.getByKeys('throttle');
-const combine = Webpack.getByStrings('.toString.toString().includes("[native code]")');
+const classnames = Webpack.getByStrings('.toString.toString().includes("[native code]")');
 const LaidOutItems = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("itemsForLayout")});
 const LayoutRenderer = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("isSingleMosaicItem")});
 
 const settings = {
 	cssSizeFix: {
 		name: "Reduce attachments' sizes",
-		note: "Makes attachments 400 pixels wide & 300 pixels tall max like they were originally, rather than 550 pixels",
+		note: "Makes attachments 400 pixels wide & 300 pixels tall max like they were originally, rather than 550 pixels.",
         default: true,
         changed: (v) => {
             if (v)
@@ -36,9 +36,20 @@ const settings = {
                 DOM.removeStyle(`shrinkImagesCSS`, shrinkImagesCSS);
         }
 	},
+    embedCssSizeFix: {
+        name: "Uncrop attachments in embeds",
+        note: "Uncrops attachments inside of embeds so they will not fill the space of the embed. Expect gaps.",
+        default: false,
+        changed: (v) => {
+            if (v) 
+                DOM.addStyle(`galleryShrinkEmbedCSS`, galleryShrinkEmbedCSS);
+            else
+                DOM.removeStyle(`galleryShrinkEmbedCSS`, galleryShrinkEmbedCSS);
+        }
+    },
     videoMetadata: {
         name: "Restores video metadata",
-        note: "Adds the name and file size back to the top left-hand corner of the video embed like they were originally",
+        note: "Adds the name and file size back to the top left-hand corner of the video embed like they were originally.",
         default: true,
         changed: (v) => {
             if (v)
@@ -54,7 +65,8 @@ const changelog = {
             "title": "Changes",
             "type" : "improved",
             "items": [
-                `Fixed crashing due to missing CSS modules.`
+                `Fixed crashing due to missing CSS modules.`,
+                `Fixed embeds incorrectly formatting images.`
             ]
         }
     ]
@@ -67,7 +79,8 @@ const keyList = [
     ["wrapperControlsHidden"],
     ["hoverButtonGroup"],
     ["visualMediaItemContainer"],
-    ["dimensionlessImage"]
+    ["dimensionlessImage"],
+    ["imageContent"]
 ];
 
 let shrinkImagesCSS =
@@ -101,6 +114,64 @@ let borderRadiusCSS =
     border-radius: 2px !important;
 }
 `;
+
+let galleryEmbedCSS = 
+`
+.embedGalleryImagesWrapper {
+  border-radius: 4px;
+  -moz-column-gap: 4px;
+  column-gap: 4px;
+  display: grid;
+  grid-column: 1/2;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 16px;
+  overflow: hidden;
+}
+.embedGallerySide {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.embedGallerySide>.imageContent {
+  border-radius: 0;
+  object-fit: unset;
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  max-width: 100%;
+  min-height: calc(50% - 2px);
+  min-width: 100%;
+}
+.embedGallerySide>.imageContent:only-child {
+  min-height: 100%;
+}
+.embedGallerySide>.imageContent:nth-child(2) {
+  margin-top: 4px;
+}
+.embedGallerySide>.imageContent>.imageContainer {
+  max-height: 100%;
+}
+.embedGallerySide>.imageContent>.imageContainer>.imageWrapper {
+  width: 100% !important;
+  max-width: unset !important;
+}
+.embedGallerySide>.imageContent>.imageContainer>.imageWrapper img {
+  height: 100%;
+  max-height: 100% !important;
+  max-width: 100% !important;
+  -o-object-fit: cover;
+  object-fit: cover;
+  width: 100%;
+}
+`
+
+let galleryShrinkEmbedCSS = 
+`
+.embedGallerySide>.imageContent>.imageContainer>.imageWrapper {
+  width: auto !important;
+  max-width: fit !important;
+}
+`
 
 let metadataCSS =
 `
@@ -158,6 +229,7 @@ let metadataCSS =
     opacity: 0.7;
 }
 `;
+
 function webpackify(css, styles) {
     for (const key in styles) {
         styles[key].value = String(styles[key].value).split(' ', 1)[0];
@@ -165,6 +237,36 @@ function webpackify(css, styles) {
         css = css.replace(regex, `.${styles[key].value}$1`);
     }
     return css;
+}
+
+function RenderEmbedImages({hiddenSpoiler=false, isVisible=true, that} = {}) {
+    const {embed} = that.props;
+    const {maxMediaHeight} = that.state;
+    if (!embed.images) return null;
+
+    const [img1, img2, img3, img4] = embed.images.map(image => that.renderImage({
+        hiddenSpoiler,
+        isVisible,
+        image,
+        isGalleryImage: true,
+        allImages: embed.images
+    }));
+
+    if (!img1 && !img2 && !img3 && !img4) return null;
+
+    return (
+        createElement('div', { className: "embedGalleryImagesWrapper", style: { height: maxMediaHeight } }, [
+            createElement('div', { className: "embedGallerySide" },
+                img1,
+                (img4 && img3)
+            ),
+            createElement('div', { className: "embedGallerySide" },
+                img2,
+                (!img4 && img3 && img3),
+                (img4 && img4)
+            )
+        ])
+    )
 }
 
 function GroupMedia({items, isInAppComponentsV2=false}) {
@@ -186,13 +288,13 @@ function GroupMedia({items, isInAppComponentsV2=false}) {
     const mediaWidth = isInAppComponentsV2 ? 600 : 550;
     return (
         createElement(Fragment, {}, [
-            groupableVisualMediaItems.length > 0 && createElement('div', { className: combine(GridMosaicClasses.visualMediaItemContainer, {
+            groupableVisualMediaItems.length > 0 && createElement('div', { className: classnames(GridMosaicClasses.visualMediaItemContainer, {
                     [GridMosaicClasses.isInAppComponentsV2]: isInAppComponentsV2
                 })
             }, createElement(LaidOutItems, {visualMediaItems: groupableVisualMediaItems, maxWidth: mediaWidth })),
             nonGroupableVisualMediaItems.length > 0 && nonGroupableVisualMediaItems.map(x => {
                 const footer = x.renderGenericFileComponent({item: x.item, message: x.message});
-                return createElement('div', { className: combine(GridMosaicClasses.visualMediaItemContainer, {
+                return createElement('div', { className: classnames(GridMosaicClasses.visualMediaItemContainer, {
                         [GridMosaicClasses.isInAppComponentsV2]: isInAppComponentsV2
                     })
                 }, createElement(LaidOutItems, {visualMediaItems: [x], maxWidth: mediaWidth }, x.item.uniqueId))
@@ -251,14 +353,18 @@ module.exports = class NoMosaic {
             borderRadiusCSS = webpackify(borderRadiusCSS, styles);
             shrinkImagesCSS = webpackify(shrinkImagesCSS, styles);
             metadataCSS = webpackify(metadataCSS, styles);
+            galleryEmbedCSS = webpackify(galleryEmbedCSS, styles);
+            galleryShrinkEmbedCSS = webpackify(galleryShrinkEmbedCSS, styles);
 
+            DOM.addStyle('galleryEmbedCSS', galleryEmbedCSS);
             DOM.addStyle('borderRadiusCSS', borderRadiusCSS);
             if (Data.load('cssSizeFix'))
                 DOM.addStyle('shrinkImagesCSS', shrinkImagesCSS);
+            if (Data.load('galleryShrinkEmbedCSS'))
+                DOM.addStyle('galleryShrinkEmbedCSS', galleryShrinkEmbedCSS);
             if (Data.load('videoMetadata'))
                 DOM.addStyle('metadataCSS', metadataCSS);
         }, 1000);
-
 
         const renderAttachmentsPatch = (self, args, ret) => {
             if (!ret || !ret.props || !ret.props.items)
@@ -273,7 +379,8 @@ module.exports = class NoMosaic {
         };
 
         await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage')).then((visualMediaItemRenderer) =>
-            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props})
+            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props}),
+            Patcher.instead(Webpack.getByPrototypeKeys("renderImages", {searchExports: true}).prototype, "renderImages", (that, [props]) => createElement(RenderEmbedImages, {that, ...props}))
         ))
 
         Patcher.after(Webpack.getModule(x=>x.Ay?.minHeight).Ay.prototype,"componentDidMount", (instance,args,res) => {
@@ -301,7 +408,7 @@ module.exports = class NoMosaic {
     }
 
     getSettingsPanel() {
-        return createElement(() => Object.keys(settings).map((key) => {
+        return createElement('div', {style: { display: "flex", flexDirection: "column", gap: "16px" }}, createElement(() => Object.keys(settings).map((key) => {
 	        const [state, setState] = useState(Data.load(key));
 	        const { name, note, changed } = settings[key];
 
@@ -316,7 +423,7 @@ module.exports = class NoMosaic {
                         changed(v);
 	        	}
 	        });
-        }));
+        })));
 	}
 
     stop() {
