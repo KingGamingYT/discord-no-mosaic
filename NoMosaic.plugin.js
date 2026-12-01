@@ -2,7 +2,7 @@
  * @name NoMosaic
  * @author Tanza, KingGamingYT, PurelyAndy
  * @description No more mosaic!
- * @version 1.3.7
+ * @version 1.3.8
  * @runAt idle
  * @source https://github.com/KingGamingYT/discord-no-mosaic
  */
@@ -429,6 +429,8 @@ module.exports = class NoMosaic {
     stop() {
         Patcher.unpatchAll();
         DOM.removeStyle('shrinkImagesCSS', shrinkImagesCSS);
+        DOM.removeStyle("galleryEmbedCSS");
+        DOM.removeStyle("galleryShrinkEmbedCSS");
         DOM.removeStyle('metadataCSS', metadataCSS);
         DOM.removeStyle('borderRadiusCSS', borderRadiusCSS);
     }
