@@ -2,7 +2,7 @@
  * @name NoMosaic
  * @author Tanza, KingGamingYT, PurelyAndy
  * @description No more mosaic!
- * @version 1.3.8
+ * @version 1.3.9
  * @runAt idle
  * @source https://github.com/KingGamingYT/discord-no-mosaic
  */
@@ -66,7 +66,8 @@ const changelog = {
             "type" : "improved",
             "items": [
                 `Fixed crashing due to missing CSS modules.`,
-                `Fixed embeds incorrectly formatting images.`
+                `Fixed embeds incorrectly formatting images.`,
+                `Fixed videos inside of Components V2 embeds not playing inline.`
             ]
         }
     ]
@@ -269,6 +270,18 @@ function RenderEmbedImages({hiddenSpoiler=false, isVisible=true, that} = {}) {
     )
 }
 
+function renderComponentsV2AttachmentsPatch(items) {
+    if (!items)
+        return;
+    for (let i = 0; i < items.length; i++) {
+        if (!items[i] || !items[i].item || !items[i].item.contentType)
+            continue;
+        if (!items[i].item.contentType.startsWith('image/'))
+            delete items[i].onClick;
+    }
+    return items;
+}
+
 function GroupMedia({items, isInAppComponentsV2=false}) {
     let mediaItems;
     const isNonVisualMedia = (e) => "IMAGE" === e || "VIDEO" === e || "CLIP" === e || "VISUAL_PLACEHOLDER" === e;
@@ -286,6 +299,7 @@ function GroupMedia({items, isInAppComponentsV2=false}) {
         }, [mediaItems])
     )
     const mediaWidth = isInAppComponentsV2 ? 600 : 550;
+    mediaItems = isInAppComponentsV2 ? renderComponentsV2AttachmentsPatch(mediaItems) : mediaItems;
     return (
         createElement(Fragment, {}, [
             groupableVisualMediaItems.length > 0 && createElement('div', { className: classnames(GridMosaicClasses.visualMediaItemContainer, {
