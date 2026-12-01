@@ -316,6 +316,7 @@ module.exports = class NoMosaic {
         Data.save("version", this.meta.version);
     }
     async start() {
+        const token = this.startToken = {};
         if (this.shouldDisplayChangelog) {
                 const SCM = UI.showChangelogModal({
                 title: this.meta.name + " Changelog",
@@ -331,7 +332,7 @@ module.exports = class NoMosaic {
             });
         }
         let attempts = 0;
-        const interval = setInterval(() => {
+        const interval = this.styleTimer = setInterval(() => {
             const styles = {};
             attempts++;
             for (const key of keyList) {
@@ -378,20 +379,21 @@ module.exports = class NoMosaic {
             return ret;
         };
 
-        await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage')).then((visualMediaItemRenderer) =>
-            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props}),
-            Patcher.instead(Webpack.getByPrototypeKeys("renderImages", {searchExports: true}).prototype, "renderImages", (that, [props]) => createElement(RenderEmbedImages, {that, ...props}))
-        ))
-
-        Patcher.after(Webpack.getModule(x=>x.Ay?.minHeight).Ay.prototype,"componentDidMount", (instance,args,res) => {
+        const visual = await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage'));
+        if (token !== this.startToken) return;
+        if (typeof visual?.A === "function") Patcher.instead(visual, "A", (that, [props]) => createElement(GroupMedia, {...props}));
+        const embed = Webpack.getByPrototypeKeys("renderImages", {searchExports: true})?.prototype;
+        if (embed) Patcher.instead(embed, "renderImages", (that, [props]) => createElement(RenderEmbedImages, {that, ...props}));
+        const player = Webpack.getModule(x => x?.Ay?.minHeight)?.Ay?.prototype;
+        if (typeof player?.componentDidMount === "function") Patcher.after(player, "componentDidMount", (instance,args,res) => {
             let fileName = instance.props.fileName; 
             let fileSize = instance.props.fileSize;
 
             const ref = Utils.findInTree(instance,x=>x?.mimeType,{walkable: ['props', 'children', '_owner', 'memoizedProps']})
             if (!ref?.mimeType?.includes('video') || fileName?.endsWith('.m4a'))
                 return;
-            let playerInstance = instance.mediaRef.current;
-            if (playerInstance.parentNode.querySelector(".metadata"))
+            let playerInstance = instance.mediaRef?.current;
+            if (!playerInstance?.parentNode || playerInstance.parentNode.querySelector(".nm-Metadata"))
                 return;
 
             let metadataContainer = DOM.createElement("div", { className: "nm-Metadata" });
@@ -404,7 +406,8 @@ module.exports = class NoMosaic {
 
             playerInstance.parentNode.insertBefore(metadataContainer, playerInstance.nextSibling);
         });
-        Patcher.after(Webpack.getModule(x=>x?.prototype?.renderAttachments,{searchExports: true}).prototype, 'renderAttachments', renderAttachmentsPatch);
+        const attachments = Webpack.getModule(x=>x?.prototype?.renderAttachments,{searchExports: true})?.prototype;
+        if (attachments) Patcher.after(attachments, 'renderAttachments', renderAttachmentsPatch);
     }
 
     getSettingsPanel() {
@@ -427,6 +430,11 @@ module.exports = class NoMosaic {
 	}
 
     stop() {
+        this.startToken = null;
+        clearInterval(this.styleTimer);
+        DOM.removeStyle("galleryEmbedCSS");
+        DOM.removeStyle("galleryShrinkEmbedCSS");
+        document.querySelectorAll(".nm-Metadata").forEach(node => node.remove());
         Patcher.unpatchAll();
         DOM.removeStyle('shrinkImagesCSS', shrinkImagesCSS);
         DOM.removeStyle('metadataCSS', metadataCSS);
