@@ -18,11 +18,11 @@ const ModalSystem = Webpack.getMangled(".modalKey?", {
 });
 const Button = Webpack.getModule(m => typeof m === "function" && typeof m.Link === "function", { searchExports: true });
 const FormSwitch = Webpack.getByStrings('hasIcon', 'switchIconsEnabled', {searchExports: true});
-const GridMosaicClasses = Webpack.getByKeys('oneByOneGrid');
+let GridMosaicClasses;
 const lodash = Webpack.getByKeys('throttle');
 const classnames = Webpack.getByStrings('.toString.toString().includes("[native code]")');
-const LaidOutItems = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("itemsForLayout")});
-const LayoutRenderer = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("isSingleMosaicItem")});
+let LaidOutItems;
+let LayoutRenderer;
 
 const settings = {
 	cssSizeFix: {
@@ -284,6 +284,7 @@ function renderComponentsV2AttachmentsPatch(items) {
 
 function GroupMedia({items, isInAppComponentsV2=false}) {
     let mediaItems;
+	const classes = GridMosaicClasses ?? {};
     const isNonVisualMedia = (e) => "IMAGE" === e || "VIDEO" === e || "CLIP" === e || "VISUAL_PLACEHOLDER" === e;
     const isGroupableMedia = (e) => "NOTHING" === e;
     const {groupableVisualMediaItems, nonGroupableVisualMediaItems, nonVisualMediaItems} = (
@@ -302,19 +303,19 @@ function GroupMedia({items, isInAppComponentsV2=false}) {
     mediaItems = isInAppComponentsV2 ? renderComponentsV2AttachmentsPatch(mediaItems) : mediaItems;
     return (
         createElement(Fragment, {}, [
-            groupableVisualMediaItems.length > 0 && createElement('div', { className: classnames(GridMosaicClasses.visualMediaItemContainer, {
-                    [GridMosaicClasses.isInAppComponentsV2]: isInAppComponentsV2
+            groupableVisualMediaItems.length > 0 && createElement('div', { className: classnames(classes.visualMediaItemContainer, {
+                    [classes.isInAppComponentsV2]: isInAppComponentsV2
                 })
             }, createElement(LaidOutItems, {visualMediaItems: groupableVisualMediaItems, maxWidth: mediaWidth })),
             nonGroupableVisualMediaItems.length > 0 && nonGroupableVisualMediaItems.map(x => {
                 const footer = x.renderGenericFileComponent({item: x.item, message: x.message});
-                return createElement('div', { className: classnames(GridMosaicClasses.visualMediaItemContainer, {
-                        [GridMosaicClasses.isInAppComponentsV2]: isInAppComponentsV2
+                return createElement('div', { className: classnames(classes.visualMediaItemContainer, classes.isInAppComponentsV2 && {
+                        [classes.isInAppComponentsV2]: isInAppComponentsV2
                     })
                 }, createElement(LaidOutItems, {visualMediaItems: [x], maxWidth: mediaWidth }, x.item.uniqueId))
             }),
-            nonVisualMediaItems.length > 0 && createElement('div', {className: GridMosaicClasses.nonVisualMediaItemContainer},
-                nonVisualMediaItems.map(x => createElement('div', {className: GridMosaicClasses.nonVisualMediaItem},
+            nonVisualMediaItems.length > 0 && createElement('div', {className: classes.nonVisualMediaItemContainer},
+                nonVisualMediaItems.map(x => createElement('div', {className: classes.nonVisualMediaItem},
                     createElement(LayoutRenderer, {props: x}, x.item.uniqueId)
                 ))
             )
@@ -392,10 +393,18 @@ module.exports = class NoMosaic {
             return ret;
         };
 
-        await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage')).then((visualMediaItemRenderer) =>
-            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props}),
-            Patcher.instead(Webpack.getByPrototypeKeys("renderImages", {searchExports: true}).prototype, "renderImages", (that, [props]) => createElement(RenderEmbedImages, {that, ...props}))
-        ))
+        await Webpack.waitForModule(Webpack.Filters.bySource('visualMediaItems', 'isSingleImage')).then((visualMediaItemRenderer) => {
+            GridMosaicClasses = Webpack.getByKeys('visualMediaItemContainer');
+            LaidOutItems = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("itemsForLayout")});
+            LayoutRenderer = Webpack.getBySource('visualMediaItems', 'isSingleImage', {declarationFilter: Webpack.Filters.byStrings("isSingleMosaicItem")});
+            if (!LaidOutItems || !LayoutRenderer){   // Failed to find required modules
+                Logger.error("Failed to find required mosaic modules.");
+                UI.showToast("NoMosaic: Failed to find Discord's attachment layout modules.", { type: "error" });
+                return;
+            }
+            Patcher.instead(visualMediaItemRenderer, "A", (that, [props]) => createElement(GroupMedia, {...props}), 
+			Patcher.instead(Webpack.getByPrototypeKeys("renderImages", {searchExports: true}).prototype, "renderImages", (that, [props]) => createElement(RenderEmbedImages, {that, ...props})) // return value discarded
+		)});
 
         Patcher.after(Webpack.getModule(x=>x.Ay?.minHeight).Ay.prototype,"componentDidMount", (instance,args,res) => {
             let fileName = instance.props.fileName; 
